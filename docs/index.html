@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="nl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -25,7 +25,12 @@
   button.ghost { background: none; color: var(--muted); padding: 6px 0 0; font-weight: 500; font-size: 13px; }
   button.ghost:hover { color: var(--bad); }
   .hint { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--muted); }
-  .meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .periods { display: inline-flex; background: #e8ebf0; border-radius: 9px; padding: 3px; }
+  .periods button { background: none; color: var(--muted); padding: 5px 11px; font-size: 13px; border-radius: 7px; }
+  .periods button.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .stats { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-size: 15px; }
   .card { background: var(--card); border-radius: 14px; padding: 20px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
   .top { display: grid; grid-template-columns: 88px 1fr auto; gap: 16px; align-items: start; }
   .top .noimg { width: 88px; height: 88px; border-radius: 10px; background: #f1f5f9; display: grid; place-items: center; font-size: 30px; }
@@ -62,19 +67,23 @@
 <header>
   <div class="wrap">
     <h1>Price<span>Radar</span></h1>
-    <p>Paste a product. It finds every shop selling it and tells you when the price is right.</p>
+    <p>Plak een product. Het vindt elke winkel die het verkoopt en laat je weten wanneer de prijs goed is.</p>
   </div>
 </header>
 
 <main class="wrap">
   <form class="add" id="add">
-    <input id="url" type="url" placeholder="Paste a product link, e.g. https://www.coolblue.nl/product/..." required>
-    <input id="target" type="text" inputmode="decimal" placeholder="Target price €">
-    <button type="submit">Track it</button>
-    <p class="hint">This opens a short GitHub page. Press <b>Create</b> there, and in about two minutes your product shows up here with all its shops.</p>
+    <input id="url" type="url" placeholder="Plak een productlink, bijv. https://www.coolblue.nl/product/..." required>
+    <input id="target" type="text" inputmode="decimal" placeholder="Doelprijs €">
+    <button type="submit">Volg prijs</button>
+    <p class="hint">Er opent een korte GitHub-pagina. Druk daar op <b>Create</b>, en binnen een paar minuten staat je product hier met alle winkels.</p>
   </form>
 
-  <div class="meta" id="meta"></div>
+  <div class="meta"><span id="meta"></span>
+    <div class="periods" id="periods">
+      <button data-days="30">1 mnd</button><button data-days="90">3 mnd</button><button data-days="182">6 mnd</button><button data-days="365" class="on">1 jaar</button><button data-days="0">Alles</button>
+    </div>
+  </div>
   <div id="list"></div>
 </main>
 
@@ -96,7 +105,7 @@ function repo() {
 
 function openIssue(title, body) {
   const r = repo();
-  if (!r) { alert("Set REPO at the bottom of index.html to your GitHub repo, like yourname/price-radar."); return; }
+  if (!r) { alert("Zet REPO onderaan index.html op je GitHub-repo, zoals jouwnaam/price-radar."); return; }
   const url = `https://github.com/${r}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
   window.open(url, "_blank");
 }
@@ -108,9 +117,21 @@ document.getElementById("add").addEventListener("submit", e => {
   openIssue(`Track: ${url}`, target ? `Target price: ${target}` : "No target price");
 });
 
-function chart(sources) {
-  const series = sources.map((s, i) => ({ color: COLORS[i % COLORS.length], points: (s.history || []).map(([t, p]) => [Date.parse(t.replace("Z", ":00Z")), p]) }))
-    .filter(s => s.points.length);
+const toTime = iso => Date.parse(iso.replace("Z", ":00Z"));
+let DAYS = 365, DATA = null;
+
+// The price line of one shop inside the chosen period, as [time, price] points.
+function seriesIn(source, from) {
+  const h = (source.history || []).map(([t, p]) => [toTime(t), p]);
+  if (!h.length) return [];
+  if (source.checked) h.push([toTime(source.checked), h[h.length - 1][1]]);
+  const before = h.filter(p => p[0] < from).pop();
+  const inside = h.filter(p => p[0] >= from);
+  return before ? [[from, before[1]], ...inside] : inside;
+}
+
+function chart(sources, from) {
+  const series = sources.map(s => ({ color: s.color, points: seriesIn(s, from) })).filter(s => s.points.length);
   const all = series.flatMap(s => s.points);
   if (all.length < 2) return "";
   const W = 900, H = 170, L = 52, R = 10, T = 10, B = 22;
@@ -121,16 +142,26 @@ function chart(sources) {
   const Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
   const grid = [0, 0.5, 1].map(f => { const v = y0 + f * (y1 - y0); return `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eef0f3"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">€${Math.round(v)}</text>`; }).join("");
   const lines = series.map(s => {
-    const d = s.points.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    // Step line: a price stays the same until the next change.
+    const d = s.points.map((p, i) => i ? `H${X(p[0]).toFixed(1)}V${Y(p[1]).toFixed(1)}` : `M${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
     const last = s.points[s.points.length - 1];
     return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round"/><circle cx="${X(last[0])}" cy="${Y(last[1])}" r="3.5" fill="${s.color}"/>`;
   }).join("");
-  const dates = `<text x="${L}" y="${H - 4}">${when(new Date(x0).toISOString().slice(0, 16) + "Z")}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${when(new Date(x1).toISOString().slice(0, 16) + "Z")}</text>`;
+  const day = t => new Date(t).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "2-digit" });
+  const dates = `<text x="${L}" y="${H - 4}">${day(x0)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${day(x1)}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${lines}${dates}</svg>`;
 }
 
-function change(source) {
-  const h = source.history || [];
+function stats(sources, from) {
+  const pts = sources.flatMap(s => seriesIn(s, from).map(p => ({ price: p[1], shop: s.shop })));
+  if (!pts.length) return "";
+  const low = pts.reduce((a, b) => b.price < a.price ? b : a);
+  const high = Math.max(...pts.map(p => p.price));
+  return `<div class="stats"><div>Laagste in deze periode<b>${euro(low.price)} · ${esc(low.shop)}</b></div><div>Hoogste<b>${euro(high)}</b></div></div>`;
+}
+
+function change(source, from) {
+  const h = seriesIn(source, from);
   if (h.length < 2) return "";
   const diff = h[h.length - 1][1] - h[0][1];
   if (Math.abs(diff) < 0.01) return "";
@@ -138,10 +169,12 @@ function change(source) {
 }
 
 function render(data) {
-  document.getElementById("meta").textContent = data.updated ? `Last checked ${when(data.updated)}` : "";
+  DATA = data;
+  const from = DAYS ? Date.now() - DAYS * 864e5 : 0;
+  document.getElementById("meta").textContent = data.updated ? `Laatst gecheckt ${when(data.updated)}` : "";
   const list = document.getElementById("list");
   if (!data.products.length) {
-    list.innerHTML = `<div class="card empty"><strong>Nothing tracked yet</strong>Paste a product link above to start.</div>`;
+    list.innerHTML = `<div class="card empty"><strong>Nog niets gevolgd</strong>Plak hierboven een productlink om te beginnen.</div>`;
     return;
   }
   list.innerHTML = data.products.map(p => {
@@ -150,13 +183,13 @@ function render(data) {
     const best = priced[0];
     const hit = best && p.target_price && best.price <= p.target_price;
     const badge = p.target_price
-      ? (hit ? `<span class="badge">Below your target of ${euro(p.target_price)}</span>` : `<span class="badge wait">Target ${euro(p.target_price)}</span>`)
+      ? (hit ? `<span class="badge">Onder je doelprijs van ${euro(p.target_price)}</span>` : `<span class="badge wait">Doelprijs ${euro(p.target_price)}</span>`)
       : "";
     const rows = [...priced, ...colored.filter(s => !priced.includes(s))].map(s => `
       <tr class="${s === best ? "cheapest" : ""}">
         <td><span class="dot" style="background:${s.color}"></span><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.shop)}</a>
           ${s.error ? `<div class="err">${esc(s.error)}</div>` : ""}</td>
-        <td class="num">${change(s)}</td>
+        <td class="num">${change(s, from)}</td>
         <td class="num">${euro(s.price)}</td>
       </tr>`).join("");
     return `
@@ -165,16 +198,17 @@ function render(data) {
           ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : `<div class="noimg">🛍️</div>`}
           <div>
             <h2>${esc(p.name)}</h2>
-            <div class="sub">${esc(p.brand || "")}${p.ean ? ` · EAN ${esc(p.ean)}` : ""} · ${p.sources.length} shop${p.sources.length === 1 ? "" : "s"}</div>
-            <button class="ghost" data-stop="${esc(p.id)}" data-name="${esc(p.name)}">Stop tracking</button>
+            <div class="sub">${esc(p.brand || "")}${p.ean ? ` · EAN ${esc(p.ean)}` : ""} · ${p.sources.length} winkel${p.sources.length === 1 ? "" : "s"}</div>
+            <button class="ghost" data-stop="${esc(p.id)}" data-name="${esc(p.name)}">Niet meer volgen</button>
           </div>
           <div class="best">
-            <div class="sub">Best price${best ? ` at ${esc(best.shop)}` : ""}</div>
+            <div class="sub">Beste prijs${best ? ` bij ${esc(best.shop)}` : ""}</div>
             <div class="price">${euro(best?.price)}</div>
             ${badge}
           </div>
         </div>
-        ${chart(colored)}
+        ${chart(colored, from)}
+        ${stats(colored, from)}
         <table>${rows}</table>
       </article>`;
   }).join("");
@@ -182,8 +216,15 @@ function render(data) {
     openIssue(`Stop: ${b.dataset.stop}`, `Stop tracking ${b.dataset.name}`)));
 }
 
+document.getElementById("periods").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !DATA) return;
+  DAYS = Number(b.dataset.days);
+  document.querySelectorAll("#periods button").forEach(x => x.classList.toggle("on", x === b));
+  render(DATA);
+});
+
 fetch("data.json?" + Date.now()).then(r => r.json()).then(render)
-  .catch(() => { document.getElementById("list").innerHTML = `<div class="card empty"><strong>Could not load the prices</strong>Try again in a minute.</div>`; });
+  .catch(() => { document.getElementById("list").innerHTML = `<div class="card empty"><strong>Prijzen konden niet laden</strong>Probeer het over een minuut opnieuw.</div>`; });
 </script>
 </body>
 </html>

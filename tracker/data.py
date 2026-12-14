@@ -23,7 +23,10 @@ def save(data):
 
 
 def record_price(source, price):
-    """Store a price on a shop, keeping one entry per check."""
+    """Store a price on a shop. History only grows when the price changes,
+    so a year of checks stays small. 'checked' says until when it was valid."""
     source["price"] = price
     source["checked"] = now()
-    source.setdefault("history", []).append([source["checked"], price])
+    history = source.setdefault("history", [])
+    if not history or history[-1][1] != price:
+        history.append([source["checked"], price])

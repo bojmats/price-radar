@@ -15,8 +15,8 @@ SITE_URL = os.environ.get("SITE_URL", "")
 
 
 def notify(product, source):
-    title = f"Price alert: {product['name']}"
-    message = f"EUR {source['price']:.2f} at {source['shop']} (your target: EUR {product['target_price']:.2f})"
+    title = f"Prijsalert: {product['name']}"
+    message = f"€ {source['price']:.2f} bij {source['shop']} (je doelprijs: € {product['target_price']:.2f})"
     print(f"  >> {message}")
     if NTFY_TOPIC:
         requests.post(
