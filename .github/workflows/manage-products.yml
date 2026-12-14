@@ -17,7 +17,7 @@ concurrency:
 jobs:
   manage:
     # Only you (the repo owner) can add products, so strangers can't use your Claude credits.
-    if: github.event.issue.user.login == github.repository_owner && (startsWith(github.event.issue.title, 'Track:') || startsWith(github.event.issue.title, 'Stop:'))
+    if: github.event.issue.user.login == github.repository_owner && (startsWith(github.event.issue.title, 'Track:') || startsWith(github.event.issue.title, 'Vlucht:') || startsWith(github.event.issue.title, 'Stop:'))
     runs-on: ubuntu-latest
     env:
       TITLE: ${{ github.event.issue.title }}
@@ -36,6 +36,11 @@ jobs:
         run: python tracker/add_product.py "$TITLE $BODY" 2>&1 | tee result.txt
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Add flight
+        if: startsWith(github.event.issue.title, 'Vlucht:')
+        run: python tracker/add_flight.py "$TITLE $BODY" 2>&1 | tee result.txt
+        env:
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
       - name: Remove product
         if: startsWith(github.event.issue.title, 'Stop:')
         run: python tracker/remove_product.py "${TITLE#Stop:}" 2>&1 | tee result.txt

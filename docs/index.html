@@ -52,10 +52,22 @@
   .up { color: var(--bad); } .down { color: var(--good); }
   svg { width: 100%; height: 170px; margin-top: 10px; display: block; }
   svg text { font-size: 11px; fill: var(--muted); }
+  .tabs { display: flex; gap: 6px; margin: -64px 0 0; position: relative; }
+  .tabs button { background: rgba(255,255,255,.1); color: #cbd5e1; border-radius: 9px 9px 0 0; padding: 9px 18px; }
+  .tabs button.on { background: var(--bg); color: var(--text); }
+  section > form.add { margin-top: 0; border-top-left-radius: 0; }
+  form.flight { grid-template-columns: 1fr 1fr 1fr 1fr 110px auto; }
+  form.flight label { font-size: 12px; color: var(--muted); display: grid; gap: 3px; }
+  .route { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+  .badge.low { background: var(--good-bg); color: var(--good); }
+  .badge.typical { background: #f1f5f9; color: var(--muted); }
+  .badge.high { background: #fef2f2; color: var(--bad); }
+  [hidden] { display: none !important; }
   .empty { text-align: center; padding: 48px 20px; color: var(--muted); }
   .empty strong { display: block; color: var(--text); font-size: 17px; margin-bottom: 4px; }
   @media (max-width: 640px) {
-    form.add { grid-template-columns: 1fr; }
+    form.add, form.flight { grid-template-columns: 1fr 1fr; }
+    form.add:not(.flight) > :first-child, form.add > button, form.add .hint { grid-column: 1 / -1; }
     .top { grid-template-columns: 64px 1fr; }
     .top .noimg { width: 88px; height: 88px; border-radius: 10px; background: #f1f5f9; display: grid; place-items: center; font-size: 30px; }
   .top img, .top .noimg { width: 64px; height: 64px; }
@@ -72,6 +84,11 @@
 </header>
 
 <main class="wrap">
+  <nav class="tabs" id="tabs">
+    <button data-tab="products" class="on">🛍️ Producten</button>
+    <button data-tab="flights">✈️ Vluchten</button>
+  </nav>
+  <section data-panel="products">
   <form class="add" id="add">
     <input id="url" type="url" placeholder="Plak een productlink, bijv. https://www.coolblue.nl/product/..." required>
     <input id="target" type="text" inputmode="decimal" placeholder="Doelprijs €">
@@ -79,12 +96,27 @@
     <p class="hint">Er opent een korte GitHub-pagina. Druk daar op <b>Create</b>, en binnen een paar minuten staat je product hier met alle winkels.</p>
   </form>
 
-  <div class="meta"><span id="meta"></span>
+  </section>
+
+  <section data-panel="flights" hidden>
+  <form class="add flight" id="addFlight">
+    <label>Van<input id="fFrom" placeholder="AMS" maxlength="3" required pattern="[A-Za-z]{3}"></label>
+    <label>Naar<input id="fTo" placeholder="BCN" maxlength="3" required pattern="[A-Za-z]{3}"></label>
+    <label>Heen<input id="fDepart" type="date" required></label>
+    <label>Terug (optioneel)<input id="fReturn" type="date"></label>
+    <label>Doelprijs €<input id="fTarget" inputmode="decimal" placeholder="150"></label>
+    <button type="submit" style="align-self:end">Volg vlucht</button>
+    <p class="hint">Gebruik de vliegveldcode (AMS, EIN, BCN, JFK...). Prijzen komen van Google Flights en worden elke dag gecheckt.</p>
+  </form>
+  <div id="flightList"></div>
+  </section>
+
+  <div class="meta" id="metaRow"><span id="meta"></span>
     <div class="periods" id="periods">
       <button data-days="30">1 mnd</button><button data-days="90">3 mnd</button><button data-days="182">6 mnd</button><button data-days="365" class="on">1 jaar</button><button data-days="0">Alles</button>
     </div>
   </div>
-  <div id="list"></div>
+  <div id="list" data-panel="products"></div>
 </main>
 
 <script>
@@ -172,6 +204,7 @@ function render(data) {
   DATA = data;
   const from = DAYS ? Date.now() - DAYS * 864e5 : 0;
   document.getElementById("meta").textContent = data.updated ? `Laatst gecheckt ${when(data.updated)}` : "";
+  renderFlights(data, from);
   const list = document.getElementById("list");
   if (!data.products.length) {
     list.innerHTML = `<div class="card empty"><strong>Nog niets gevolgd</strong>Plak hierboven een productlink om te beginnen.</div>`;
@@ -214,6 +247,74 @@ function render(data) {
   }).join("");
   list.querySelectorAll("[data-stop]").forEach(b => b.addEventListener("click", () =>
     openIssue(`Stop: ${b.dataset.stop}`, `Stop tracking ${b.dataset.name}`)));
+}
+
+let TAB = location.hash === "#vluchten" ? "flights" : "products";
+function showTab() {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === TAB));
+  document.querySelectorAll("[data-panel]").forEach(el => el.hidden = el.dataset.panel !== TAB);
+  // Keep the period picker visible on both tabs: move it above the active list.
+  const row = document.getElementById("metaRow");
+  const target = TAB === "flights" ? document.getElementById("flightList") : document.getElementById("list");
+  target.before(row);
+}
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  TAB = b.dataset.tab; history.replaceState(null, "", TAB === "flights" ? "#vluchten" : "#");
+  showTab();
+});
+showTab();
+
+document.getElementById("addFlight").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = id => document.getElementById(id).value.trim();
+  const from = v("fFrom").toUpperCase(), to = v("fTo").toUpperCase(), dep = v("fDepart"), ret = v("fReturn"), target = v("fTarget");
+  openIssue(`Vlucht: ${from} ${to} ${dep}${ret ? " " + ret : ""}`, target ? `Doelprijs: ${target}` : "Geen doelprijs");
+});
+
+const LEVEL = { low: ["low", "Lage prijs volgens Google"], typical: ["typical", "Normale prijs"], high: ["high", "Hoge prijs volgens Google"] };
+const longDate = d => d ? new Date(d + "T12:00:00").toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "";
+const hours = m => m ? `${Math.floor(m / 60)}u${String(m % 60).padStart(2, "0")}` : "";
+
+function renderFlights(data, from) {
+  const list = document.getElementById("flightList");
+  const flights = data.flights || [];
+  if (!flights.length) {
+    list.innerHTML = `<div class="card empty"><strong>Nog geen vluchten</strong>Vul hierboven een route en datum in.</div>`;
+    return;
+  }
+  list.innerHTML = flights.map(f => {
+    const c = f.cheapest;
+    const hit = f.price && f.target_price && f.price <= f.target_price;
+    const level = LEVEL[f.price_level];
+    const range = Array.isArray(f.typical_range) && f.typical_range.length === 2 ? `Normaal ${euro(f.typical_range[0])} tot ${euro(f.typical_range[1])}` : "";
+    const past = f.depart < new Date().toISOString().slice(0, 10);
+    return `
+      <article class="card">
+        <div class="top" style="grid-template-columns: 1fr auto">
+          <div>
+            <div class="route">${esc(f.from)} → ${esc(f.to)}${f.return ? " ⇄" : ""}</div>
+            <div class="sub">${longDate(f.depart)}${f.return ? ` tot ${longDate(f.return)}` : " · enkele reis"} · ${f.adults || 1} pers.</div>
+            ${c ? `<div class="sub" style="margin-top:6px">${esc(c.airline)} · ${c.stops ? c.stops + " overstap" + (c.stops > 1 ? "pen" : "") : "direct"} · ${hours(c.minutes)}</div>` : ""}
+            ${f.error ? `<div class="err">${esc(f.error)}</div>` : ""}
+            ${past ? `<div class="sub">Deze vlucht is al vertrokken, hij wordt niet meer gecheckt.</div>` : ""}
+            <button class="ghost" data-stop="${esc(f.id)}" data-name="${esc(f.from + " - " + f.to)}">Niet meer volgen</button>
+          </div>
+          <div class="best">
+            <div class="sub">Goedkoopste nu</div>
+            <div class="price">${euro(f.price)}</div>
+            ${hit ? `<span class="badge">Onder je doelprijs van ${euro(f.target_price)}</span>` : f.target_price ? `<span class="badge wait">Doelprijs ${euro(f.target_price)}</span>` : ""}
+            ${level ? `<div style="margin-top:6px"><span class="badge ${level[0]}">${level[1]}</span></div>` : ""}
+            ${f.link ? `<div style="margin-top:8px"><a href="${esc(f.link)}" target="_blank" rel="noopener">Bekijk op Google Flights →</a></div>` : ""}
+          </div>
+        </div>
+        ${chart([{ ...f, color: COLORS[0] }], from)}
+        ${stats([{ ...f, shop: "Google Flights", color: COLORS[0] }], from)}
+        ${range ? `<div class="sub" style="margin-top:6px">${range}</div>` : ""}
+      </article>`;
+  }).join("");
+  list.querySelectorAll("[data-stop]").forEach(b => b.addEventListener("click", () =>
+    openIssue(`Stop: ${b.dataset.stop}`, `Stop met volgen van ${b.dataset.name}`)));
 }
 
 document.getElementById("periods").addEventListener("click", e => {
