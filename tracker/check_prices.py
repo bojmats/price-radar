@@ -19,10 +19,11 @@ def notify(product, source):
     message = f"€ {source['price']:.2f} bij {source['shop']} (je doelprijs: € {product['target_price']:.2f})"
     print(f"  >> {message}")
     if NTFY_TOPIC:
+        # Sent as JSON so product names with any characters work.
         requests.post(
-            f"https://ntfy.sh/{NTFY_TOPIC}",
-            data=message.encode("utf-8"),
-            headers={"Title": title, "Click": source["url"], "Tags": "moneybag"},
+            "https://ntfy.sh/",
+            json={"topic": NTFY_TOPIC, "title": title, "message": message,
+                  "click": source["url"], "tags": ["moneybag"]},
             timeout=30,
         )
 
